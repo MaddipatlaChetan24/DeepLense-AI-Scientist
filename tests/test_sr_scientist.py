@@ -101,6 +101,18 @@ class SRScientistTests(unittest.TestCase):
                 result.mean().backward()
                 self.assertTrue(any(p.grad is not None for p in model.parameters()))
 
+    def test_token_families_reject_inputs_that_do_not_match_the_patch_grid(self) -> None:
+        for family in ("vit", "mlpmixer", "hybrid"):
+            with self.subTest(family=family):
+                model = build_sr_model(
+                    SRArchitecture(family, width=8, depth=1, image_size=16)
+                ).eval()
+                with torch.no_grad():
+                    self.assertEqual(tuple(model(torch.rand(1, 1, 16, 16)).shape), (1, 1, 32, 32))
+                    for height, width in ((12, 9), (8, 16)):
+                        with self.assertRaisesRegex(ValueError, "needs square inputs"):
+                            model(torch.rand(1, 1, height, width))
+
     def test_srcnn_refines_the_upscaled_image(self) -> None:
         model = build_sr_model(SRArchitecture("srcnn", width=16, depth=2))
         convolutions = [layer for layer in model.features.modules()

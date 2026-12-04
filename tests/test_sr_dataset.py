@@ -84,6 +84,31 @@ class SRDatasetTests(unittest.TestCase):
                 root=str(self.root), lr_shape=(2, 2), hr_shape=(5, 5), scale_factor=2
             )
 
+    def test_rejects_unsupported_scale_and_channels(self) -> None:
+        with self.assertRaisesRegex(ValidationError, "scale_factor must be 2"):
+            SRDatasetRef(
+                root=str(self.root), lr_shape=(16, 16), hr_shape=(64, 64), scale_factor=4
+            )
+        with self.assertRaisesRegex(ValidationError, "channels must be 1"):
+            SRDatasetRef(
+                root=str(self.root), lr_shape=(2, 2), hr_shape=(4, 4),
+                scale_factor=2, channels=2,
+            )
+
+    def test_augmentation_keeps_non_square_pairs_stackable(self) -> None:
+        root = self.root / "non_square"
+        for sub in ("LR", "HR"):
+            (root / sub).mkdir(parents=True)
+        for i in range(8):
+            np.save(root / "LR" / f"s{i}.npy", np.zeros((8, 16), np.float32))
+            np.save(root / "HR" / f"s{i}.npy", np.zeros((16, 32), np.float32))
+        ref = SRDatasetRef(root=str(root), lr_shape=(8, 16), hr_shape=(16, 32), scale_factor=2)
+        torch.manual_seed(1)
+        for _ in range(5):
+            low, high, _ = next(iter(DataLoader(SRPairDataset(ref, augment=True), batch_size=8)))
+            self.assertEqual(tuple(low.shape), (8, 1, 8, 16))
+            self.assertEqual(tuple(high.shape), (8, 1, 16, 32))
+
     def test_rejects_nonfinite_pixels_when_read(self) -> None:
         lr = np.zeros((1, 2, 2))
         lr[0, 0, 0] = np.nan

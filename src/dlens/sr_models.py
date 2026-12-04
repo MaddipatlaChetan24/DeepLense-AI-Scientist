@@ -110,7 +110,9 @@ class TokenFeatures(nn.Module):
         super().__init__()
         self.patch = spec.patch
         self.embed = nn.Conv2d(1, spec.width, spec.patch, stride=spec.patch)
-        tokens = ((spec.image_size + spec.patch - 1) // spec.patch) ** 2
+        self.family = spec.family
+        self.grid = (spec.image_size + spec.patch - 1) // spec.patch
+        tokens = self.grid**2
         if spec.family in ("vit", "hybrid"):
             self.position = nn.Parameter(torch.zeros(1, tokens, spec.width))
             nn.init.trunc_normal_(self.position, std=0.02)
@@ -135,6 +137,12 @@ class TokenFeatures(nn.Module):
         x = F.pad(x, (0, (-width) % p, 0, (-height) % p))
         grid = self.embed(x)
         batch, channels, gh, gw = grid.shape
+        if (gh, gw) != (self.grid, self.grid):
+            raise ValueError(
+                f"{self.family} needs square inputs that match image_size (a "
+                f"{self.grid}x{self.grid} patch grid), got a {gh}x{gw} grid for a "
+                f"{height}x{width} input"
+            )
         tokens = grid.flatten(2).transpose(1, 2)
         if isinstance(self.blocks, nn.TransformerEncoder):
             tokens = self.blocks(tokens + self.position)
