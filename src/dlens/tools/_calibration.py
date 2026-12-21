@@ -66,6 +66,8 @@ def validate_probabilities_and_labels(
     if isinstance(raw_probs, np.ndarray):
         if raw_probs.dtype == bool or np.issubdtype(raw_probs.dtype, np.bool_):
             raise ValueError("probabilities must contain numeric values, not booleans.")
+        if np.issubdtype(raw_probs.dtype, np.complexfloating):
+            raise ValueError("probabilities must contain real numbers, not complex values.")
         if raw_probs.ndim != 2:
             raise ValueError(f"probabilities must be 2-D, got shape {raw_probs.shape}.")
         probs = raw_probs.astype(np.float64, copy=False)

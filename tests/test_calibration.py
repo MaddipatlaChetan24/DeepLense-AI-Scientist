@@ -24,6 +24,7 @@ from dlens.tools._calibration import (
     compute_reliability_diagram,
     fit_temperature_scaling,
     load_probabilities_artifact,
+    validate_probabilities_and_labels,
     validate_probabilities_payload,
 )
 
@@ -536,3 +537,10 @@ def test_validate_probabilities_payload_longest_prefix_class_matching():
     reverse["sample_filenames"] = ["no_sub_0.npy", "cdm_1.npy", "cdm_2.npy"]
     with pytest.raises(ValueError, match="does not match true_labels"):
         validate_probabilities_payload(reverse)
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_validate_probabilities_rejects_complex_arrays(dtype):
+    probs = np.array([[0.5 + 1j, 0.5], [0.2, 0.8]], dtype=dtype)
+
+    with pytest.raises(ValueError, match="complex"):
+        validate_probabilities_and_labels(probs, [0, 1])
