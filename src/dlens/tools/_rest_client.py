@@ -48,6 +48,10 @@ class RestClientConfig:
     retry_methods: tuple[str, ...] = ("GET",)
     user_agent: str = "mcp-rest-client/1.0"
 
+    def __post_init__(self) -> None:
+        if self.timeout_s <= 0:
+            raise ValueError(f"timeout_s must be positive, got {self.timeout_s}")
+
 
 REDACTED = "***"
 
@@ -188,7 +192,7 @@ class RestClient:
                 err,
                 body_snippet,
             )
-        elif isinstance(e, ValueError):
+        elif isinstance(e, requests.exceptions.JSONDecodeError):
             logger.error("Invalid JSON response | %s %s | err=%s", method, url, err)
         elif isinstance(e, requests.RequestException):
             logger.error("Request exception | %s %s | err=%s", method, url, err)

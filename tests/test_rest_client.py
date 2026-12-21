@@ -190,3 +190,39 @@ class TestConvenienceWrappers:
             headers={"X-Test": "1"},
             timeout_s=9,
         )
+
+
+class TestTimeoutValidationAndErrorClassification:
+    @pytest.mark.parametrize("timeout_s", [0, -1])
+    def test_config_rejects_non_positive_timeout(self, timeout_s: int) -> None:
+        with pytest.raises(ValueError, match="timeout_s"):
+            RestClientConfig(timeout_s=timeout_s)
+
+    def test_invalid_json_body_is_logged_as_invalid_json(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        client = RestClient()
+        resp = _mock_ok_response()
+        resp.json.side_effect = requests.exceptions.JSONDecodeError("bad", "{", 0)
+        client.session.get = MagicMock(return_value=resp)  # type: ignore[method-assign]
+
+        with caplog.at_level("ERROR"):
+            assert client.get_json("https://api.example.com/items") is None
+
+        assert "Invalid JSON response" in caplog.text
+
+    def test_other_value_error_is_not_logged_as_invalid_json(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        client = RestClient()
+        client.session.get = MagicMock(  # type: ignore[method-assign]
+            side_effect=ValueError("timeout cannot be set to a value <= 0")
+        )
+
+        with caplog.at_level("ERROR"):
+            assert (
+                client.get_json("https://api.example.com/items", timeout_s=-1) is None
+            )
+
+        assert "Invalid JSON response" not in caplog.text
+        assert "ValueError" in caplog.text
