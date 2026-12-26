@@ -100,10 +100,18 @@ _SENSITIVE_NAMES = frozenset(
     }
 )
 
+_NAME = (
+    r"(?P<name>api[-_]?key|key|token|access[-_]token|password|secret|client[-_]secret)"
+)
 _SENSITIVE_PAIR = re.compile(
-    r"(?<![\w-])(?P<name>api[-_]?key|key|token|access[-_]token|password|secret|client[-_]secret)"
-    r"=(?P<value>[^&\s'\"#]+)",
-    re.IGNORECASE,
+    rf"(?<![\w-]){_NAME}=(?P<value>[^&\s'\"#]+)", re.IGNORECASE
+)
+# A quoted name and its string or number, as in JSON or a printed dict. The quotes
+# may be escaped (JSON inside a string), and the closing one may be cut off.
+_SENSITIVE_FIELD = re.compile(
+    rf"(?P<field>(?P<nq>\\{{0,3}}['\"]){_NAME}(?P=nq)\s*:\s*)"
+    rf"(?:(?P<vq>\\{{0,3}}['\"])(?:(?!(?P=vq))(?:\\.|.))*(?P<end>(?P=vq))?|-?\d[\w.+-]*)",
+    re.IGNORECASE | re.DOTALL,
 )
 _URL_USERINFO = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#\s]*@")
 
@@ -111,11 +119,18 @@ _URL_USERINFO = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#\s]*@")
 def redact_secrets(text: str) -> str:
     """Mask credentials in free text such as a URL or an exception message.
 
-    Hides the value of sensitive query parameters (api_key, key, token,
-    access_token, password, ...) and the user:pass@ part of a URL.
+    Hides the value of sensitive query parameters and JSON or dict fields
+    (api_key, key, token, access_token, password, ...) and the user:pass@ part
+    of a URL.
     """
     text = _URL_USERINFO.sub(rf"\g<scheme>{REDACTED}@", text)
+    text = _SENSITIVE_FIELD.sub(_mask_field, text)
     return _SENSITIVE_PAIR.sub(rf"\g<name>={REDACTED}", text)
+
+
+def _mask_field(match: re.Match[str]) -> str:
+    quote = match["vq"] or ""
+    return f"{match['field']}{quote}{REDACTED}{match['end'] or ''}"
 
 
 def _redact_params(value: Any) -> Any:

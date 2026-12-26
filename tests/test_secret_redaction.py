@@ -84,6 +84,33 @@ class TestRedactSecrets:
             == f"https://{REDACTED}@h?mail=a@b"
         )
 
+    @pytest.mark.parametrize("value", [SECRET, 'a"b\\'])
+    @pytest.mark.parametrize("dump", [json.dumps, str], ids=["json", "dict"])
+    def test_masks_quoted_fields(self, dump, value: str) -> None:
+        def fields(secret: str) -> str:
+            return dump({"api_key": secret, "page": 2, "user": {"Token": secret}})
+
+        assert redact_secrets(fields(value)) == fields(REDACTED)
+
+    def test_masks_a_number_in_a_quoted_field(self) -> None:
+        assert (
+            redact_secrets('{"key": 1234, "n": 5}') == f'{{"key": {REDACTED}, "n": 5}}'
+        )
+
+    def test_masks_json_inside_a_json_string(self) -> None:
+        text = json.dumps({"input": json.dumps({"api_key": SECRET, "page": 2})})
+        assert json.loads(json.loads(redact_secrets(text))["input"]) == {
+            "api_key": REDACTED,
+            "page": 2,
+        }
+
+    def test_masks_a_quoted_field_that_is_cut_off(self) -> None:
+        assert redact_secrets('{"api_key": "MY-SEC') == f'{{"api_key": "{REDACTED}'
+
+    def test_leaves_lookalike_quoted_fields_alone(self) -> None:
+        text = '{"keyword": "mars", "monkey": "a", "max_tokens": 5, "query": "key"}'
+        assert redact_secrets(text) == text
+
     def test_text_without_secrets_is_unchanged(self) -> None:
         assert redact_secrets("read timed out") == "read timed out"
         assert redact_secrets("user@example.com wrote") == "user@example.com wrote"
@@ -169,6 +196,22 @@ class TestRestClientErrorLogging:
             client.get_json(URL)
 
         assert SECRET not in caplog.text
+
+    def test_request_echoed_in_a_json_error_body_is_masked(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # FastAPI's 422 response repeats the body it rejected.
+        body = {"api_key": SECRET, "query": "lens"}
+        client = RestClient()
+        resp = _http_error_response(URL)
+        resp.text = json.dumps({"detail": [{"msg": "Field required", "input": body}]})
+        client.session.post = MagicMock(return_value=resp)  # type: ignore[method-assign]
+
+        with caplog.at_level("ERROR"):
+            client.post_json(URL, json_body=body)
+
+        assert SECRET not in caplog.text
+        assert "Field required" in caplog.text
 
     def test_unexpected_error_traceback_is_masked(
         self, caplog: pytest.LogCaptureFixture
